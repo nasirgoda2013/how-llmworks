@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How Large Language Models (LLMs) Work</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Sora:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0a0f;
+  --bg2: #12121a;
+  --bg3: #1a1a26;
+  --accent: #6ee7b7;
+  --accent2: #34d399;
+  --accent3: #059669;
+  --purple: #a78bfa;
+  --purple2: #7c3aed;
+  --blue: #60a5fa;
+  --pink: #f472b6;
+  --orange: #fb923c;
+  --yellow: #fbbf24;
+  --text: #e2e8f0;
+  --text2: #94a3b8;
+  --text3: #64748b;
+  --glow: rgba(110, 231, 183, 0.15);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Sora', sans-serif;
+  overflow-x: hidden;
+  min-height: 100vh;
+}
+
+.grain {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+header {
+  text-align: center;
+  padding: 50px 20px 30px;
+  position: relative;
+  z-index: 1;
+}
+
+header h1 {
+  font-size: clamp(1.6rem, 4vw, 2.8rem);
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--accent), var(--blue), var(--purple));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  letter-spacing: -1px;
+  margin-bottom: 10px;
+}
+
+header p {
+  color: var(--text2);
+  font-size: 0.95rem;
+  max-width: 600px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+
+.timeline {
+  position: relative;
+  max-width: 900px;
+  margin: 30px auto 60px;
+  padding: 0 20px;
+  z-index: 1;
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 20px auto 30px;
+  position: sticky;
+  top: 12px;
+  z-index: 100;
+  max-width: 500px;
+  padding: 10px 16px;
+  background: rgba(10,10,15,0.85);
+  backdrop-filter: blur(16px);
+  border-radius: 50px;
+  border: 1px solid rgba(110,231,183,0.1);
+}
+
+.controls button {
+  padding: 10px 24px;
+  border: none;
+  border-radius: 50px;
+  font-family: 'Sora', sans-serif;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent3), var(--accent2));
+  color: var(--bg);
+}
+.btn-primary:hover { transform: scale(1.05); box-shadow: 0 0 20px var(--glow); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+.btn-secondary {
+  background: var(--bg3);
+  color: var(--text2);
+  border: 1px solid rgba(255,255,255,0.08) !important;
+}
+.btn-secondary:hover { background: #252535; color: var(--text); }
+
+.step-counter {
+  color: var(--text3);
+  font-size: 0.8rem;
+  font-family: 'JetBrains Mono', monospace;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* Step Cards */
+.step {
+  background: var(--bg2);
+  border: 1px solid rgba(255,255,255,0.05);
+  border-radius: 20px;
+  padding: 36px;
+  margin-bottom: 24px;
+  position: relative;
+  opacity: 0;
+  transform: translateY(40px);
+  transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.step.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.step::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 3px;
+  border-radius: 20px 20px 0 0;
+}
+
+.step:nth-child(1)::before { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.step:nth-child(2)::before { background: linear-gradient(90deg, var(--blue), var(--purple)); }
+.step:nth-child(3)::before { background: linear-gradient(90deg, var(--purple), var(--pink)); }
+.step:nth-child(4)::before { background: linear-gradient(90deg, var(--orange), var(--yellow)); }
+.step:nth-child(5)::before { background: linear-gradient(90deg, var(--pink), var(--purple)); }
+.step:nth-child(6)::before { background: linear-gradient(90deg, var(--yellow), var(--accent)); }
+.step:nth-child(7)::before { background: linear-gradient(90deg, var(--blue), var(--accent)); }
+.step:nth-child(8)::before { background: linear-gradient(90deg, var(--accent2), var(--blue)); }
+
+.step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 14px;
+  padding: 5px 14px;
+  border-radius: 50px;
+  background: rgba(255,255,255,0.04);
+}
+
+.step:nth-child(1) .step-badge { color: var(--accent); }
+.step:nth-child(2) .step-badge { color: var(--blue); }
+.step:nth-child(3) .step-badge { color: var(--purple); }
+.step:nth-child(4) .step-badge { color: var(--orange); }
+.step:nth-child(5) .step-badge { color: var(--pink); }
+.step:nth-child(6) .step-badge { color: var(--yellow); }
+.step:nth-child(7) .step-badge { color: var(--blue); }
+.step:nth-child(8) .step-badge { color: var(--accent2); }
+
+.step h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+  letter-spacing: -0.5px;
+}
+
+.step .desc {
+  color: var(--text2);
+  font-size: 0.88rem;
+  line-height: 1.7;
+  margin-bottom: 16px;
+}
+
+.step .analogy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: rgba(255,255,255,0.025);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  font-size: 0.82rem;
+  color: var(--text2);
+  line-height: 1.6;
+  border-left: 3px solid rgba(255,255,255,0.06);
+}
+
+.analogy-icon { font-size: 1.2rem; flex-shrink: 0; margin-top: 1px; }
+
+/* Simulation Boxes */
+.sim-box {
+  background: var(--bg);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 14px;
+  padding: 24px;
+  min-height: 120px;
+  position: relative;
+  overflow: hidden;
+}
+
+.sim-box .sim-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: var(--text3);
+  margin-bottom: 16px;
+}
+
+/* Step 1: Typing */
+.typing-area {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1rem;
+  color: var(--accent);
+  min-height: 30px;
+  position: relative;
+}
+
+.cursor-blink {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  animation: blink 0.8s step-end infinite;
+}
+
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Step 2: Tokenizer */
+.token-display {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.token {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  font-weight: 500;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  position: relative;
+}
+
+.token.show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.token-id {
+  font-size: 0.55rem;
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  background: rgba(0,0,0,0.7);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--text3);
+}
+
+.token:nth-child(odd) { background: rgba(110,231,183,0.12); color: var(--accent); }
+.token:nth-child(even) { background: rgba(96,165,250,0.12); color: var(--blue); }
+
+/* Step 3: Embeddings */
+.embedding-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: center;
+}
+
+.embed-word {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--purple);
+  text-align: right;
+  padding-right: 8px;
+}
+
+.embed-vector {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.embed-cell {
+  width: 36px;
+  height: 28px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.6rem;
+  opacity: 0;
+  transform: scale(0);
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.embed-cell.show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.embed-arrow {
+  color: var(--text3);
+  font-size: 0.7rem;
+  margin: 0 4px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.embed-arrow.show { opacity: 1; }
+
+/* Step 4: Attention */
+.attention-viz {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.attention-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.att-word {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.78rem;
+  color: var(--orange);
+  width: 80px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.att-bars {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  align-items: center;
+}
+
+.att-bar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.att-bar {
+  height: 24px;
+  border-radius: 4px;
+  transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 0;
+  min-width: 0;
+}
+
+.att-bar-label {
+  font-size: 0.5rem;
+  color: var(--text3);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Step 5: FFN */
+.ffn-viz {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+}
+
+.ffn-layer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ffn-node {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.55rem;
+  font-family: 'JetBrains Mono', monospace;
+  opacity: 0;
+  transform: scale(0);
+  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ffn-node.show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.ffn-label {
+  font-size: 0.6rem;
+  color: var(--text3);
+  font-family: 'JetBrains Mono', monospace;
+  text-align: center;
+  margin-top: 4px;
+}
+
+.ffn-arrow {
+  font-size: 1.2rem;
+  color: var(--text3);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.ffn-arrow.show { opacity: 1; }
+
+/* Step 6: Probability */
+.prob-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prob-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  opacity: 0;
+  transform: translateX(-20px);
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.prob-item.show {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.prob-word {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.82rem;
+  width: 80px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.prob-bar-bg {
+  flex: 1;
+  height: 28px;
+  background: rgba(255,255,255,0.03);
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+
+.prob-bar {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 1s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+}
+
+.prob-pct {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  color: rgba(0,0,0,0.7);
+  font-weight: 700;
+}
+
+.prob-item.selected .prob-word { color: var(--yellow); }
+.prob-item.selected .prob-bar {
+  box-shadow: 0 0 16px rgba(251,191,36,0.3);
+}
+
+/* Step 7: Decoding */
+.decode-viz {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.decode-iteration {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: all 0.4s;
+}
+
+.decode-iteration.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.decode-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(96,165,250,0.15);
+  color: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-family: 'JetBrains Mono', monospace;
+  flex-shrink: 0;
+}
+
+.decode-tokens {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.decode-token {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  background: rgba(255,255,255,0.04);
+  color: var(--text2);
+}
+
+.decode-token.new {
+  background: rgba(96,165,250,0.15);
+  color: var(--blue);
+  animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes popIn {
+  from { transform: scale(0); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.decode-arrow {
+  color: var(--text3);
+  flex-shrink: 0;
+}
+
+.decode-chosen {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  background: rgba(251,191,36,0.15);
+  color: var(--yellow);
+}
+
+/* Step 8: De-tokenization / Final Output */
+.final-output {
+  font-size: 1.1rem;
+  line-height: 1.8;
+  color: var(--text);
+  min-height: 40px;
+}
+
+.final-word {
+  display: inline;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.final-word.show {
+  opacity: 1;
+}
+
+.final-typing-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: var(--accent2);
+  vertical-align: text-bottom;
+  animation: blink 0.6s step-end infinite;
+  margin-left: 2px;
+}
+
+/* Att explanation below sim */
+.att-explain {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: rgba(251,191,36,0.05);
+  border-radius: 10px;
+  border-left: 3px solid var(--orange);
+  font-size: 0.78rem;
+  color: var(--text2);
+  line-height: 1.65;
+}
+
+.att-explain strong { color: var(--orange); }
+
+/* Responsive */
+@media (max-width: 640px) {
+  .step { padding: 24px 18px; }
+  .att-word, .embed-word { width: 50px; font-size: 0.65rem; }
+  .embed-cell { width: 28px; height: 22px; font-size: 0.5rem; }
+  .controls { margin: 15px 12px 25px; padding: 8px 10px; gap: 6px; }
+  .controls button { padding: 8px 14px; font-size: 0.75rem; }
+  .prob-word { width: 60px; font-size: 0.7rem; }
+}
+</style>
+</head>
+<body>
+
+<div class="grain"></div>
+
+<header>
+  <h1>How Large Language Models (LLMs) Work</h1>
+  <p>Watch each step of the journey — from typing your prompt to seeing the final answer appear word by word.</p>
+</header>
+
+<div class="controls">
+  <button class="btn-primary" id="nextBtn" onclick="nextStep()">Start Journey →</button>
+  <button class="btn-secondary" id="resetBtn" onclick="resetAll()" style="display:none;">Reset</button>
+  <span class="step-counter" id="stepCounter"></span>
+</div>
+
+<div class="timeline" id="timeline">
+
+  <!-- STEP 1: User Prompt -->
+  <div class="step" id="step1">
+    <div class="step-badge">✦ Step 1</div>
+    <h2>You Type a Prompt</h2>
+    <p class="desc">Everything starts here. You type a question or instruction into the chat box. The LLM receives your raw text as input.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span>Think of it like writing a question on a slip of paper and handing it to a very fast reader.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation</div>
+      <div class="typing-area" id="typingArea"><span class="cursor-blink"></span></div>
+    </div>
+  </div>
+
+  <!-- STEP 2: Tokenization -->
+  <div class="step" id="step2">
+    <div class="step-badge">✦ Step 2</div>
+    <h2>Tokenization — Breaking Into Pieces</h2>
+    <p class="desc">Computers don't understand letters or words — they only understand numbers. So the very first thing the model does is split your text into small chunks called <strong>tokens</strong> (these can be whole words, parts of words, or punctuation). Then each token is given a unique number called an <strong>ID</strong>.</p>
+    <p class="desc"><strong>Why does each token get a number?</strong> Think of it as a barcode. A supermarket scanner can't read the name "apple" — it reads barcode #4131. In the same way, the model's brain (its neural network) can't read the word "sky" — it reads token #6766. The ID is how the model looks up everything it knows about that word. Every word in the model's dictionary has its own permanent ID number, like a student roll number that never changes.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 1 — Puzzle pieces:</strong> Like cutting a sentence into puzzle pieces. "playing" might become "play" + "ing" — two separate pieces the model can handle.</span>
+    </div>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 2 — Library catalog:</strong> Imagine a library where every book has a catalog number. You can't find a book by its title alone — you need the catalog number to locate it on the shelf. Token IDs work the same way: the number is the model's way of finding and looking up everything it knows about that word.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Tokenizing your prompt</div>
+      <div class="token-display" id="tokenDisplay"></div>
+    </div>
+  </div>
+
+  <!-- STEP 3: Embeddings -->
+  <div class="step" id="step3">
+    <div class="step-badge">✦ Step 3</div>
+    <h2>Embeddings — Turning Words Into Meaning-Numbers</h2>
+    <p class="desc"><strong>What is a vector?</strong> A vector is just a list of numbers — nothing scary. For example, <code>[0.12, -0.84, 0.33]</code> is a vector with 3 numbers. In real LLMs, each word's vector has thousands of numbers (like a list of 4,096 numbers!), but we show only 5 here to keep it simple.</p>
+    <p class="desc"><strong>Why turn each token into a list of numbers?</strong> A single ID number (like #6766 for "sky") only tells the model <em>which</em> word it is — like a name tag. But a list of numbers can describe <em>what the word means</em> from many angles. Each number in the list captures a different "ingredient" of meaning — is this word a thing or an action? Is it positive or negative? Is it related to nature or technology? Together, all these numbers create a rich "fingerprint" of meaning. Words with similar meanings (like "sky" and "cloud") end up with similar number patterns.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 1 — GPS coordinates:</strong> Imagine giving each word a GPS location in a "meaning space." The words "happy" and "joyful" would be neighbors on the map, while "sad" would be far away. The list of numbers is like coordinates that pinpoint where each word lives in meaning-land.</span>
+    </div>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 2 — Recipe card:</strong> Think of each word as a food. A single name ("chocolate cake") doesn't help a robot taste it. But a recipe card with numbers — sweetness: 0.9, bitterness: 0.3, softness: 0.8 — tells the robot exactly what the food is "like." Each word's vector is its recipe card, describing its meaning through numbers.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Converting tokens to meaning-vectors</div>
+      <div class="embedding-grid" id="embeddingGrid"></div>
+    </div>
+  </div>
+
+  <!-- STEP 4: Self-Attention -->
+  <div class="step" id="step4">
+    <div class="step-badge">✦ Step 4</div>
+    <h2>Self-Attention — Words Looking at Each Other</h2>
+    <p class="desc">This is the "transformer" magic — the core idea that makes LLMs so powerful. Each word looks at <strong>every other word</strong> in the sentence and asks: "How important are you to understanding me?" The model then gives a score to each pair of words. A high score means "these two words are closely related."</p>
+    <p class="desc"><strong>Why do some bars look wider than others?</strong> In the simulation below, the <strong>width of each bar shows how much attention one word pays to another word.</strong> A wider bar = stronger connection. For example, look at the row for "the" — its bar for "sky" is very wide because "the" is directly describing "sky" (it's "the sky," not "the blue"). Meanwhile, its bar for "Why" is tiny because "the" has very little to do with "Why" in this sentence. The model learns these relationships automatically — it figured out which words matter to each other by reading billions of sentences during training.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 1 — Highlighting a textbook:</strong> Imagine you're reading the sentence and using a highlighter. For each word, you highlight the other words that help explain it. For "blue," you'd heavily highlight "sky" (because you need to know WHAT is blue). You'd barely highlight "the" (it doesn't add meaning). The width of each bar is like how dark your highlight is.</span>
+    </div>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 2 — A classroom discussion:</strong> Imagine each word is a student in a circle. The teacher asks "sky" to look around and say who it needs to work with. "Sky" points strongly at "blue" (that's my color!) and at "Why" (that's the question about me!), but barely glances at "the" (not very helpful). Every student does this at the same time — that's self-attention.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Attention scores (wider bar = stronger connection between words)</div>
+      <div class="attention-viz" id="attentionViz"></div>
+      <div class="att-explain" id="attExplain" style="display:none;">
+        <strong>Reading the chart above:</strong> Each row shows one word looking at all the others. The wider a bar is under another word's name, the more that word matters to the row's word. For example, <strong>"the" → "sky"</strong> is wide because "the" directly modifies "sky." And <strong>"blue" → "sky"</strong> is wide because the model connects the color to the object it describes. Small bars (like "the" → "Why") mean those words have little to do with each other in this sentence.
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 5: Feed-Forward Network -->
+  <div class="step" id="step5">
+    <div class="step-badge">✦ Step 5</div>
+    <h2>Feed-Forward Layers — The Model "Thinks"</h2>
+    <p class="desc">Now that the model knows how words relate to each other (from Step 4), it needs to actually <strong>think about what they mean together</strong>. Each token's numbers are passed through layers of tiny math machines called <strong>neurons</strong>. Each neuron takes in numbers, multiplies them by <strong>weights</strong> (which are numbers the model learned during training), adds them up, and passes the result forward.</p>
+    <p class="desc"><strong>How do earlier numbers connect to this step?</strong> Yes! The embedding numbers from Step 3, now enriched by the attention scores from Step 4, are the input here. These numbers flow into the neurons. Each neuron multiplies the incoming numbers by its own set of <strong>weights</strong> — these weights are what the model learned by reading billions of sentences. Bigger weights mean "this input matters more," smaller weights mean "ignore this." The weights are the model's "memory" of everything it learned during training. This whole process (attention + feed-forward) repeats many times — real LLMs have 80 to 120 of these layers stacked on top of each other, each one refining the understanding a little more.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy — Assembly line of experts:</strong> Imagine a rough drawing being passed down a line of 100 expert artists. The first artist fixes basic shapes. The 20th artist adds color. The 50th artist adjusts proportions. The 100th artist adds final details. Each artist (layer) makes the picture a little better. In the same way, layer 1 of the model grasps basic grammar, layer 40 understands meaning, and layer 100 understands tone and nuance.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Numbers flowing through neural network layers</div>
+      <div class="ffn-viz" id="ffnViz"></div>
+    </div>
+  </div>
+
+  <!-- STEP 6: Probability Distribution -->
+  <div class="step" id="step6">
+    <div class="step-badge">✦ Step 6</div>
+    <h2>Probability — Guessing the Next Word</h2>
+    <p class="desc">After all that thinking, the model now has to <strong>pick the very first word of its answer</strong>. But it doesn't just pick one word — it gives a <strong>percentage score to every word it knows</strong> (over 50,000 words!). The word with the highest score is the one it's most confident should come next.</p>
+    <p class="desc"><strong>Why does "The" have 62%?</strong> Because the model has read millions of answers to questions during training, and it learned that answers to "Why is...?" questions very often start with "The" (as in "The sky appears blue because..."). The word "Because" also makes sense as a starting word, so it gets 18%. Words like "Light" or "Sunlight" are related to the topic, but they're less common as the very first word of an answer — so they get smaller scores. The model is not guessing randomly — it's using patterns from everything it read during training.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 1 — Finish this sentence game:</strong> Play this game: "The capital of France is ___." You'd probably say "Paris" with high confidence. You might say "Lyon" if you're unsure. You'd never say "banana." The model does this exact same game, but with math — it gives "Paris" 92%, "Lyon" 3%, and "banana" 0.001%.</span>
+    </div>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 2 — Voting:</strong> Imagine 50,000 words standing in a room, and the model asks all its neurons to vote on which word should go next. "The" gets the most votes (62%). "Because" gets some votes (18%). Rare choices like "Pineapple" get zero votes. The model picks the winner.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Top word candidates for the first output word</div>
+      <div class="prob-list" id="probList"></div>
+    </div>
+  </div>
+
+  <!-- STEP 7: Autoregressive Decoding -->
+  <div class="step" id="step7">
+    <div class="step-badge">✦ Step 7</div>
+    <h2>One Word at a Time — Building the Answer</h2>
+    <p class="desc">Here is the key insight: <strong>the model only generates one word at a time</strong>. It does NOT think of the whole answer at once. After picking the first word ("The"), the model adds it to the prompt and runs the <strong>entire process again</strong> (tokenization → embeddings → attention → feed-forward → probability) just to pick the second word ("sky"). Then it does it all over again for the third word ("appears"), and so on. Each new word depends on everything that came before it.</p>
+    <p class="desc"><strong>Why does it work this way?</strong> Because each word changes what should come next. After writing "The sky appears," the next word should probably be "blue." But if the model had written "The reason is," the next word might be "that" instead. By re-reading everything each time, the model makes sure each new word fits perfectly with everything before it. This is why you see text appearing word by word when you use ChatGPT or Claude — it's literally deciding each word in real-time.</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 1 — Careful storyteller:</strong> Imagine writing a story one word at a time on a whiteboard. Before writing each new word, you re-read the entire sentence from the beginning to make sure the next word makes sense. That's exactly what the model does — no skipping ahead.</span>
+    </div>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy 2 — Domino chain:</strong> It's like setting up dominoes. You can't place domino #5 until you know exactly where domino #4 fell. Each word is a domino — its position depends on all the dominoes before it. That's why the model must go one word at a time, never skipping ahead.</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Live Simulation — Building the response token by token</div>
+      <div class="decode-viz" id="decodeViz"></div>
+    </div>
+  </div>
+
+  <!-- STEP 8: Final Output -->
+  <div class="step" id="step8">
+    <div class="step-badge">✦ Step 8</div>
+    <h2>The Final Answer Appears</h2>
+    <p class="desc">The last step is simple: the model takes all the token IDs it picked (one by one in Step 7) and <strong>turns them back into readable words</strong>. The number codes become letters and words again, and the answer is sent to your screen.</p>
+    <p class="desc">What looks like one quick answer was actually the result of <strong>billions of math operations</strong>, repeated for every single word. The entire journey — from your question to this answer — took just a few seconds. That's the power of Large Language Models!</p>
+    <div class="analogy">
+      <span class="analogy-icon">💡</span>
+      <span><strong>Analogy — Decoding a secret message:</strong> Remember how each word was turned into a number code in Step 2? Now the model does the reverse — it looks up each number code and swaps it back for the real word. Like decoding a message: #6766 → "sky", #4171 → "blue." The puzzle pieces are glued back together into a sentence you can read!</span>
+    </div>
+    <div class="sim-box">
+      <div class="sim-label">▸ Final Response</div>
+      <div class="final-output" id="finalOutput"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const PROMPT = 'Why is the sky blue?';
+const RESPONSE_WORDS = ['The', 'sky', 'appears', 'blue', 'because', 'sunlight', 'is', 'scattered', 'by', 'Earth\'s', 'atmosphere.', 'Blue', 'light', 'has', 'a', 'shorter', 'wavelength,', 'so', 'it', 'scatters', 'more', 'than', 'other', 'colors.'];
+
+const TOKENS = [
+  { text: 'Why', id: 3219 },
+  { text: ' is', id: 318 },
+  { text: ' the', id: 262 },
+  { text: ' sky', id: 6766 },
+  { text: ' blue', id: 4171 },
+  { text: '?', id: 30 },
+];
+
+const EMBEDDINGS = [
+  { word: 'Why', vec: [0.12, -0.84, 0.33, 0.67, -0.21] },
+  { word: 'is', vec: [-0.05, 0.41, 0.72, -0.18, 0.55] },
+  { word: 'the', vec: [0.08, 0.03, -0.11, 0.29, 0.14] },
+  { word: 'sky', vec: [0.91, 0.44, -0.67, 0.82, 0.36] },
+  { word: 'blue', vec: [0.73, -0.29, 0.88, 0.51, -0.63] },
+  { word: '?', vec: [-0.02, 0.15, 0.04, -0.31, 0.09] },
+];
+
+const ATTENTION = {
+  words: ['Why', 'is', 'the', 'sky', 'blue', '?'],
+  matrix: [
+    [0.15, 0.10, 0.05, 0.35, 0.30, 0.05],
+    [0.20, 0.05, 0.10, 0.35, 0.25, 0.05],
+    [0.05, 0.05, 0.05, 0.70, 0.10, 0.05],
+    [0.10, 0.05, 0.05, 0.20, 0.55, 0.05],
+    [0.15, 0.10, 0.05, 0.55, 0.10, 0.05],
+    [0.40, 0.15, 0.05, 0.15, 0.15, 0.10],
+  ]
+};
+
+const PROB_DATA = [
+  { word: 'The', pct: 62, color: 'var(--yellow)' },
+  { word: 'Because', pct: 18, color: 'var(--blue)' },
+  { word: 'Light', pct: 8, color: 'var(--purple)' },
+  { word: 'It', pct: 5, color: 'var(--pink)' },
+  { word: 'Sunlight', pct: 4, color: 'var(--orange)' },
+  { word: 'When', pct: 3, color: 'var(--accent)' },
+];
+
+const DECODE_STEPS = [
+  { context: ['Why','is','the','sky','blue','?'], chosen: 'The' },
+  { context: ['...','blue','?','The'], chosen: 'sky' },
+  { context: ['...','?','The','sky'], chosen: 'appears' },
+  { context: ['...','The','sky','appears'], chosen: 'blue' },
+  { context: ['...','sky','appears','blue'], chosen: 'because' },
+];
+
+let currentStep = 0;
+const totalSteps = 8;
+
+function updateCounter() {
+  const counter = document.getElementById('stepCounter');
+  if (currentStep === 0) counter.textContent = '';
+  else counter.textContent = `${currentStep} / ${totalSteps}`;
+}
+
+function nextStep() {
+  currentStep++;
+  if (currentStep > totalSteps) return;
+
+  const step = document.getElementById(`step${currentStep}`);
+  step.classList.add('visible');
+  step.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  const btn = document.getElementById('nextBtn');
+  btn.disabled = true;
+
+  runAnimation(currentStep, () => {
+    btn.disabled = false;
+    if (currentStep >= totalSteps) {
+      btn.textContent = 'Journey Complete ✓';
+      btn.disabled = true;
+      document.getElementById('resetBtn').style.display = 'inline-block';
+    } else {
+      btn.textContent = `Step ${currentStep + 1} →`;
+    }
+    updateCounter();
+  });
+
+  updateCounter();
+}
+
+function resetAll() {
+  currentStep = 0;
+  document.querySelectorAll('.step').forEach(s => s.classList.remove('visible'));
+  document.getElementById('typingArea').innerHTML = '<span class="cursor-blink"></span>';
+  document.getElementById('tokenDisplay').innerHTML = '';
+  document.getElementById('embeddingGrid').innerHTML = '';
+  document.getElementById('attentionViz').innerHTML = '';
+  document.getElementById('attExplain').style.display = 'none';
+  document.getElementById('ffnViz').innerHTML = '';
+  document.getElementById('probList').innerHTML = '';
+  document.getElementById('decodeViz').innerHTML = '';
+  document.getElementById('finalOutput').innerHTML = '';
+  document.getElementById('nextBtn').textContent = 'Start Journey →';
+  document.getElementById('nextBtn').disabled = false;
+  document.getElementById('resetBtn').style.display = 'none';
+  updateCounter();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function runAnimation(step, onComplete) {
+  switch(step) {
+    case 1: animateTyping(onComplete); break;
+    case 2: animateTokenization(onComplete); break;
+    case 3: animateEmbeddings(onComplete); break;
+    case 4: animateAttention(onComplete); break;
+    case 5: animateFFN(onComplete); break;
+    case 6: animateProbability(onComplete); break;
+    case 7: animateDecoding(onComplete); break;
+    case 8: animateFinalOutput(onComplete); break;
+  }
+}
+
+function animateTyping(cb) {
+  const area = document.getElementById('typingArea');
+  let i = 0;
+  area.innerHTML = '';
+  const textSpan = document.createElement('span');
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor-blink';
+  area.appendChild(textSpan);
+  area.appendChild(cursor);
+
+  const interval = setInterval(() => {
+    textSpan.textContent = PROMPT.slice(0, i + 1);
+    i++;
+    if (i >= PROMPT.length) {
+      clearInterval(interval);
+      setTimeout(cb, 400);
+    }
+  }, 70);
+}
+
+function animateTokenization(cb) {
+  const display = document.getElementById('tokenDisplay');
+  display.innerHTML = '';
+  TOKENS.forEach((t, idx) => {
+    const el = document.createElement('span');
+    el.className = 'token';
+    el.innerHTML = `${t.text.trim()}<span class="token-id">${t.id}</span>`;
+    display.appendChild(el);
+    setTimeout(() => el.classList.add('show'), 200 + idx * 250);
+  });
+  setTimeout(cb, 200 + TOKENS.length * 250 + 300);
+}
+
+function animateEmbeddings(cb) {
+  const grid = document.getElementById('embeddingGrid');
+  grid.innerHTML = '';
+  let totalDelay = 0;
+
+  EMBEDDINGS.forEach((e, rowIdx) => {
+    const wordEl = document.createElement('div');
+    wordEl.className = 'embed-word';
+    wordEl.textContent = e.word;
+    grid.appendChild(wordEl);
+
+    const vecEl = document.createElement('div');
+    vecEl.className = 'embed-vector';
+
+    const arrow = document.createElement('span');
+    arrow.className = 'embed-arrow';
+    arrow.textContent = '→';
+    vecEl.appendChild(arrow);
+    setTimeout(() => arrow.classList.add('show'), 150 + rowIdx * 350);
+
+    const bracket1 = document.createElement('span');
+    bracket1.style.cssText = 'color:var(--text3);font-size:0.7rem;font-family:JetBrains Mono,monospace;';
+    bracket1.textContent = '[';
+    vecEl.appendChild(bracket1);
+
+    e.vec.forEach((v, colIdx) => {
+      const cell = document.createElement('span');
+      cell.className = 'embed-cell';
+      const hue = v > 0 ? `rgba(110,231,183,${Math.abs(v)*0.6})` : `rgba(244,114,182,${Math.abs(v)*0.6})`;
+      cell.style.background = hue;
+      cell.style.color = v > 0 ? 'var(--accent)' : 'var(--pink)';
+      cell.textContent = v.toFixed(2);
+      vecEl.appendChild(cell);
+      setTimeout(() => cell.classList.add('show'), 250 + rowIdx * 350 + colIdx * 80);
+      totalDelay = 250 + rowIdx * 350 + colIdx * 80;
+    });
+
+    const bracket2 = document.createElement('span');
+    bracket2.style.cssText = 'color:var(--text3);font-size:0.7rem;font-family:JetBrains Mono,monospace;';
+    bracket2.textContent = ']';
+    vecEl.appendChild(bracket2);
+
+    grid.appendChild(vecEl);
+  });
+
+  setTimeout(cb, totalDelay + 500);
+}
+
+function animateAttention(cb) {
+  const viz = document.getElementById('attentionViz');
+  viz.innerHTML = '';
+
+  const colors = ['var(--accent)', 'var(--blue)', 'var(--purple)', 'var(--orange)', 'var(--pink)', 'var(--yellow)'];
+
+  ATTENTION.words.forEach((word, rowIdx) => {
+    const row = document.createElement('div');
+    row.className = 'attention-row';
+
+    const wEl = document.createElement('span');
+    wEl.className = 'att-word';
+    wEl.textContent = word;
+    row.appendChild(wEl);
+
+    const bars = document.createElement('div');
+    bars.className = 'att-bars';
+
+    ATTENTION.matrix[rowIdx].forEach((score, colIdx) => {
+      const group = document.createElement('div');
+      group.className = 'att-bar-group';
+
+      const bar = document.createElement('div');
+      bar.className = 'att-bar';
+      bar.style.background = colors[colIdx];
+      bar.style.opacity = 0.3 + score * 0.7;
+
+      const label = document.createElement('span');
+      label.className = 'att-bar-label';
+      label.textContent = ATTENTION.words[colIdx];
+
+      group.appendChild(bar);
+      group.appendChild(label);
+      bars.appendChild(group);
+
+      setTimeout(() => {
+        bar.style.width = Math.max(8, score * 100) + 'px';
+      }, 300 + rowIdx * 200);
+    });
+
+    row.appendChild(bars);
+    viz.appendChild(row);
+  });
+
+  // Show the explanation box after bars animate
+  setTimeout(() => {
+    document.getElementById('attExplain').style.display = 'block';
+  }, 300 + ATTENTION.words.length * 200 + 200);
+
+  setTimeout(cb, 300 + ATTENTION.words.length * 200 + 600);
+}
+
+function animateFFN(cb) {
+  const viz = document.getElementById('ffnViz');
+  viz.innerHTML = '';
+
+  const layers = [
+    { label: 'Input', count: 4, color: 'rgba(110,231,183,0.2)', textColor: 'var(--accent)' },
+    { label: 'Hidden 1', count: 6, color: 'rgba(96,165,250,0.2)', textColor: 'var(--blue)' },
+    { label: 'Hidden 2', count: 6, color: 'rgba(167,139,250,0.2)', textColor: 'var(--purple)' },
+    { label: 'Hidden 3', count: 6, color: 'rgba(244,114,182,0.2)', textColor: 'var(--pink)' },
+    { label: 'Output', count: 4, color: 'rgba(251,191,36,0.2)', textColor: 'var(--yellow)' },
+  ];
+
+  layers.forEach((layer, lIdx) => {
+    if (lIdx > 0) {
+      const arrow = document.createElement('span');
+      arrow.className = 'ffn-arrow';
+      arrow.textContent = '→';
+      viz.appendChild(arrow);
+      setTimeout(() => arrow.classList.add('show'), lIdx * 400);
+    }
+
+    const col = document.createElement('div');
+    col.className = 'ffn-layer';
+
+    for (let n = 0; n < layer.count; n++) {
+      const node = document.createElement('div');
+      node.className = 'ffn-node';
+      node.style.background = layer.color;
+      node.style.color = layer.textColor;
+      node.style.border = `1px solid ${layer.textColor}33`;
+      node.textContent = (Math.random() * 2 - 1).toFixed(1);
+      col.appendChild(node);
+      setTimeout(() => node.classList.add('show'), lIdx * 400 + n * 60);
+    }
+
+    const lbl = document.createElement('div');
+    lbl.className = 'ffn-label';
+    lbl.textContent = layer.label;
+    col.appendChild(lbl);
+
+    viz.appendChild(col);
+  });
+
+  setTimeout(cb, layers.length * 400 + 500);
+}
+
+function animateProbability(cb) {
+  const list = document.getElementById('probList');
+  list.innerHTML = '';
+
+  PROB_DATA.forEach((p, idx) => {
+    const item = document.createElement('div');
+    item.className = 'prob-item';
+    if (idx === 0) item.classList.add('selected');
+
+    item.innerHTML = `
+      <span class="prob-word" style="color:${p.color}">${p.word}</span>
+      <div class="prob-bar-bg">
+        <div class="prob-bar" style="background:${p.color}">
+          <span class="prob-pct">${p.pct}%</span>
+        </div>
+      </div>
+    `;
+    list.appendChild(item);
+
+    setTimeout(() => {
+      item.classList.add('show');
+      setTimeout(() => {
+        item.querySelector('.prob-bar').style.width = p.pct + '%';
+      }, 100);
+    }, idx * 180);
+  });
+
+  setTimeout(cb, PROB_DATA.length * 180 + 800);
+}
+
+function animateDecoding(cb) {
+  const viz = document.getElementById('decodeViz');
+  viz.innerHTML = '';
+
+  DECODE_STEPS.forEach((step, idx) => {
+    const row = document.createElement('div');
+    row.className = 'decode-iteration';
+
+    const num = document.createElement('span');
+    num.className = 'decode-num';
+    num.textContent = idx + 1;
+    row.appendChild(num);
+
+    const tokens = document.createElement('div');
+    tokens.className = 'decode-tokens';
+    step.context.forEach(t => {
+      const tok = document.createElement('span');
+      tok.className = 'decode-token';
+      tok.textContent = t;
+      tokens.appendChild(tok);
+    });
+    row.appendChild(tokens);
+
+    const arrow = document.createElement('span');
+    arrow.className = 'decode-arrow';
+    arrow.textContent = '→';
+    row.appendChild(arrow);
+
+    const chosen = document.createElement('span');
+    chosen.className = 'decode-chosen';
+    chosen.textContent = step.chosen;
+    row.appendChild(chosen);
+
+    viz.appendChild(row);
+
+    setTimeout(() => row.classList.add('show'), idx * 500);
+  });
+
+  setTimeout(cb, DECODE_STEPS.length * 500 + 400);
+}
+
+function animateFinalOutput(cb) {
+  const output = document.getElementById('finalOutput');
+  output.innerHTML = '';
+
+  RESPONSE_WORDS.forEach((word, idx) => {
+    const span = document.createElement('span');
+    span.className = 'final-word';
+    span.textContent = word + ' ';
+    output.appendChild(span);
+    setTimeout(() => span.classList.add('show'), idx * 120);
+  });
+
+  const cursor = document.createElement('span');
+  cursor.className = 'final-typing-cursor';
+  output.appendChild(cursor);
+
+  setTimeout(() => {
+    cursor.remove();
+    cb();
+  }, RESPONSE_WORDS.length * 120 + 300);
+}
+</script>
+
+</body>
+</html>
